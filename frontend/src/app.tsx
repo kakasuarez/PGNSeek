@@ -52,6 +52,7 @@ export const router = createBrowserRouter([
       { path: "game/:hash/similar", element: <SimilarGamesPage /> },
       { path: "game/:hash", element: <GamePage /> },
       { path: "review", element: <ReviewPage /> },
+      { path: "review/:jobId", element: <ReviewPage /> },
     ],
   },
 ]);

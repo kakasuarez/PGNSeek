@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react";
+import { useNavigate, useParams } from "react-router-dom";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { Chess } from "chess.js";
 import { Chessboard } from "react-chessboard";
@@ -12,6 +13,7 @@ import {
   fetchReviewReports,
   fetchReviewPosition,
   fetchReviewPositions,
+  RequestError,
   type ReviewClassification,
   type ReviewMistake,
   type ReviewPosition,
@@ -32,6 +34,7 @@ type Color = "white" | "black";
 
 // Children prefetched per position, most played first (matches the backend's MAX_CHILDREN)
 const PREFETCH_CHILDREN = 8;
+const POLL_INTERVAL_MS = 2000;
 
 // Cached per position; null means no game reached it. A review's tree never changes, so it never goes stale.
 function positionKey(jobId: string | null, color: Color, fen: string) {
@@ -79,10 +82,16 @@ function formatLoss(lossCp: number) {
 }
 
 export function ReviewPage() {
+  const { jobId } = useParams();
+  // Keyed by job so moving between reviews (e.g. browser back) starts from clean state
+  return <Review key={jobId ?? "new"} jobId={jobId ?? null} />;
+}
+
+function Review({ jobId }: { jobId: string | null }) {
+  const navigate = useNavigate();
   const [file, setFile] = useState<File | null>(null);
   const [player, setPlayer] = useState("");
-  const [jobId, setJobId] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
+  const [status, setStatus] = useState<string | null>(jobId ? "loading..." : null);
   const [error, setError] = useState<string | null>(null);
   const [report, setReport] = useState<ReviewReport | null>(null);
   const [color, setColor] = useState<Color>("white");
@@ -136,29 +145,50 @@ export function ReviewPage() {
     );
   }, [currentStats, jobId, color, queryClient]);
 
+  // Polls until the review is finished and its report is loaded, retrying on temporary errors
   useEffect(() => {
-    if (!jobId || status === "completed" || status === "failed" || status === "error") return;
+    if (!jobId) return;
 
-    const interval = setInterval(async () => {
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+
+    async function poll(id: string) {
       try {
-        const res = await fetchReviewStatus(jobId);
+        const res = await fetchReviewStatus(id);
+        if (cancelled) return;
         setStatus(res.status);
         if (res.status === "failed") {
           setError(res.error ?? "Review failed.");
+          return;
         }
         if (res.status === "completed") {
-          const reportRes = await fetchReviewReports(jobId);
+          const reportRes = await fetchReviewReports(id);
+          if (cancelled) return;
           const { white, black } = reportRes.report.repertoires;
           setColor(black.games > white.games ? "black" : "white");
           setReport(reportRes.report);
+          return;
         }
       } catch (err) {
+        if (cancelled) return;
         console.error(err);
+        // 404: unknown or expired job; 422: the URL does not hold a valid job ID
+        if (err instanceof RequestError && (err.status === 404 || err.status === 422)) {
+          setError("Review not found. Reviews are only kept for a limited time, so it may have expired.");
+          setStatus("error");
+          return;
+        }
       }
-    }, 2000);
+      timer = setTimeout(() => poll(id), POLL_INTERVAL_MS);
+    }
 
-    return () => clearInterval(interval);
-  }, [jobId, status]);
+    poll(jobId);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [jobId]);
 
   async function handleUpload(e: React.FormEvent) {
     e.preventDefault();
@@ -167,8 +197,7 @@ export function ReviewPage() {
       setError(null);
       setStatus("uploading...");
       const res = await submitReview(file, player);
-      setJobId(res.job_id);
-      setStatus(res.status);
+      navigate(`/review/${res.job_id}`);
     } catch (err) {
       console.error(err);
       setError(err instanceof Error ? err.message : "Upload failed.");
@@ -270,7 +299,7 @@ export function ReviewPage() {
         </p>
       </div>
 
-      {!jobId || status === "error" || status === "failed" ? (
+      {status === null || status === "error" || status === "failed" ? (
         <Card className="rounded-xl border border-white/10 bg-[rgba(16,22,29,0.72)] p-6">
           {error && (
             <div className="mb-4 rounded-md border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">

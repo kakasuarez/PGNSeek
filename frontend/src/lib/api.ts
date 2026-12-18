@@ -58,6 +58,15 @@ type ApiError = {
   detail?: Record<string, unknown>;
 };
 
+export class RequestError extends Error {
+  constructor(
+    message: string,
+    readonly status: number,
+  ) {
+    super(message);
+  }
+}
+
 async function fetchJson<T>(path: string, init?: RequestInit) {
   const response = await fetch(`${API_URL}${path}`, init);
   if (!response.ok) {
@@ -68,7 +77,7 @@ async function fetchJson<T>(path: string, init?: RequestInit) {
     } catch {
       // ignore invalid JSON error bodies
     }
-    throw new Error(message);
+    throw new RequestError(message, response.status);
   }
   return (await response.json()) as T;
 }
