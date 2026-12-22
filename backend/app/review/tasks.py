@@ -86,19 +86,26 @@ async def process_job(job: ReviewJob):
         )
         raise exc
     finally:
-        # Clean up local temp file and Supabase storage
+        # Each step is guarded separately, so one failure cannot skip the others.
+        # The engine goes first: a Stockfish process left behind outlives the job.
+        if service is not None:
+            try:
+                service.close()
+            except Exception as cleanup_err:
+                log.warning("cleanup_engine_failed", error=str(cleanup_err))
         try:
             if local_temp_path is not None and os.path.exists(local_temp_path):
                 os.remove(local_temp_path)
-            if object_key is not None:
+        except Exception as cleanup_err:
+            log.warning("cleanup_temp_file_failed", error=str(cleanup_err))
+        if object_key is not None:
+            try:
                 await asyncio.to_thread(
                     supabase.storage.from_(settings.SUPABASE_BUCKET).remove,
                     [object_key],
                 )
-            if service is not None:
-                service.close()
-        except Exception as cleanup_err:
-            log.warning("cleanup_failed", error=str(cleanup_err))
+            except Exception as cleanup_err:
+                log.warning("cleanup_storage_failed", error=str(cleanup_err))
 
 
 @celery_app.task(bind=True, name="app.review.tasks.review_opening_task")
