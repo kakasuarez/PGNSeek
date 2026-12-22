@@ -108,3 +108,21 @@ def test_no_file_handle_leaks_when_download_fails(worker, monkeypatch):
         with pytest.raises(OSError):
             os.fstat(fd)  # the handle must be closed
     assert db.review_jobs.update_one.await_args.args[1]["$set"]["status"] == "failed"
+
+
+@pytest.mark.parametrize("failure", [None, "review", "first_update"])
+def test_mongo_client_is_closed(worker, failure):
+    job, _, service, db = worker
+    client = tasks.AsyncIOMotorClient.return_value
+    if failure == "review":
+        service.review.side_effect = RuntimeError("analysis crashed")
+    if failure == "first_update":
+        db.review_jobs.update_one.side_effect = RuntimeError("database unavailable")
+
+    if failure is None:
+        asyncio.run(tasks.process_job(job))
+    else:
+        with pytest.raises(RuntimeError):
+            asyncio.run(tasks.process_job(job))
+
+    client.close.assert_called_once()

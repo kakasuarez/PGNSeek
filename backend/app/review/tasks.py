@@ -30,15 +30,15 @@ async def process_job(job: ReviewJob):
     client = AsyncIOMotorClient(settings.MONGODB_URI)
     db = client[settings.MONGODB_DB]
 
-    await db.review_jobs.update_one(
-        {"_id": job_id}, {"$set": {"status": "running"}}, upsert=True
-    )
-
     object_key = None
     local_temp_path = None
     service = None
 
     try:
+        await db.review_jobs.update_one(
+            {"_id": job_id}, {"$set": {"status": "running"}}, upsert=True
+        )
+
         object_key = job.source_config.temp_file
 
         # Download the PGN from Supabase Storage
@@ -107,6 +107,8 @@ async def process_job(job: ReviewJob):
                 )
             except Exception as cleanup_err:
                 log.warning("cleanup_storage_failed", error=str(cleanup_err))
+        # Each job opens its own client: close it, or connections pile up in the worker
+        client.close()
 
 
 @celery_app.task(bind=True, name="app.review.tasks.review_opening_task")
