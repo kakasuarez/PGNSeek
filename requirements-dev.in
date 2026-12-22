@@ -7,3 +7,4 @@
 pytest==8.2.0               # backend/app/tests
 httpx                       # FastAPI TestClient (version pinned by requirements.txt via supabase)
 beautifulsoup4==4.14.3      # data/eco_codes.py, which rebuilds data/json/eco_to_opening.json
+black==26.12.0              # formatting; settings in pyproject.toml

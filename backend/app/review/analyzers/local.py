@@ -28,10 +28,16 @@ class LocalAnalyzer(GameAnalyzer):
         return self._engine
 
     def close(self) -> None:
-        if self._engine is not None:
-            log.info("review_local_engine_stop", path=self.engine_path)
-            self._engine.quit()
-            self._engine = None
+        if self._engine is None:
+            return
+        engine, self._engine = self._engine, None
+        log.info("review_local_engine_stop", path=self.engine_path)
+        try:
+            engine.quit()
+        except Exception as exc:
+            # A crashed or unresponsive engine cannot quit cleanly: close its pipes instead
+            log.warning("review_local_engine_quit_failed", error=str(exc))
+            engine.close()
 
     def _score_to_result(self, score: chess.engine.Score | None) -> AnalysisScore:
         if score is None:

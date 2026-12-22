@@ -30,23 +30,24 @@ async def process_job(job: ReviewJob):
     client = AsyncIOMotorClient(settings.MONGODB_URI)
     db = client[settings.MONGODB_DB]
 
-    await db.review_jobs.update_one(
-        {"_id": job_id}, {"$set": {"status": "running"}}, upsert=True
-    )
-
     object_key = None
     local_temp_path = None
     service = None
 
     try:
+        await db.review_jobs.update_one(
+            {"_id": job_id}, {"$set": {"status": "running"}}, upsert=True
+        )
+
         object_key = job.source_config.temp_file
-        local_temp_fd, local_temp_path = tempfile.mkstemp(suffix=".pgn")
 
         # Download the PGN from Supabase Storage
         res = await asyncio.to_thread(
             supabase.storage.from_(settings.SUPABASE_BUCKET).download, object_key
         )
 
+        # Created only after a successful download, so a failed one leaks no file handle
+        local_temp_fd, local_temp_path = tempfile.mkstemp(suffix=".pgn")
         with os.fdopen(local_temp_fd, "wb") as f:
             f.write(res)
 
@@ -86,19 +87,28 @@ async def process_job(job: ReviewJob):
         )
         raise exc
     finally:
-        # Clean up local temp file and Supabase storage
+        # Each step is guarded separately, so one failure cannot skip the others.
+        # The engine goes first: a Stockfish process left behind outlives the job.
+        if service is not None:
+            try:
+                service.close()
+            except Exception as cleanup_err:
+                log.warning("cleanup_engine_failed", error=str(cleanup_err))
         try:
             if local_temp_path is not None and os.path.exists(local_temp_path):
                 os.remove(local_temp_path)
-            if object_key is not None:
+        except Exception as cleanup_err:
+            log.warning("cleanup_temp_file_failed", error=str(cleanup_err))
+        if object_key is not None:
+            try:
                 await asyncio.to_thread(
                     supabase.storage.from_(settings.SUPABASE_BUCKET).remove,
                     [object_key],
                 )
-            if service is not None:
-                service.close()
-        except Exception as cleanup_err:
-            log.warning("cleanup_failed", error=str(cleanup_err))
+            except Exception as cleanup_err:
+                log.warning("cleanup_storage_failed", error=str(cleanup_err))
+        # Each job opens its own client: close it, or connections pile up in the worker
+        client.close()
 
 
 @celery_app.task(bind=True, name="app.review.tasks.review_opening_task")

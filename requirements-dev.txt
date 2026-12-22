@@ -21,6 +21,8 @@ billiard==4.2.4
     # via
     #   -r requirements.txt
     #   celery
+black==26.12.0
+    # via -r requirements-dev.in
 celery==5.4.0
     # via -r requirements.txt
 certifi==2026.2.25
@@ -42,6 +44,7 @@ chess==1.11.2
 click==8.3.2
     # via
     #   -r requirements.txt
+    #   black
     #   celery
     #   click-didyoumean
     #   click-plugins
@@ -132,6 +135,8 @@ multidict==6.7.1
     # via
     #   -r requirements.txt
     #   yarl
+mypy-extensions==1.2.0
+    # via black
 ndjson==0.3.1
     # via
     #   -r requirements.txt
@@ -139,10 +144,15 @@ ndjson==0.3.1
 packaging==26.0
     # via
     #   -r requirements.txt
+    #   black
     #   deprecation
     #   kombu
     #   limits
     #   pytest
+pathspec==1.1.1
+    # via black
+platformdirs==4.16.0
+    # via black
 pluggy==1.7.0
     # via pytest
 postgrest==2.31.0
@@ -197,6 +207,8 @@ python-dotenv==1.2.2
     #   pydantic-settings
 python-multipart==0.0.22
     # via -r requirements.txt
+pytokens==0.4.1
+    # via black
 realtime==2.31.0
     # via
     #   -r requirements.txt

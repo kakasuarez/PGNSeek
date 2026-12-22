@@ -98,7 +98,7 @@ You can try out the APIs in the FastAPI documentation at `http://127.0.0.1:8000/
 
 ## Workflow
 
-1. Run the backend tests (from `backend/`, with the venv active): `python -m pytest app/tests`.
+1. Run the backend tests (from `backend/`, with the venv active): `python -m pytest app/tests`. Format Python code with [black](https://black.readthedocs.io/) from the repository root, so it picks up `pyproject.toml`: `black backend scripts pipeline data` (add `--check` to report without changing files).
 2. Dependencies are declared in `requirements.in` (runtime) and `requirements-dev.in` (tests and tooling), and pinned in the compiled `requirements.txt` and `requirements-dev.txt`. After editing a `.in` file, regenerate the pins with [uv](https://docs.astral.sh/uv/) and reinstall:
    ```
    uv pip compile requirements.in -o requirements.txt --python-version 3.12
