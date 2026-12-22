@@ -5,6 +5,7 @@ Run from backend/: .venv/bin/python -m pytest app/tests
 """
 
 import asyncio
+import os
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -84,3 +85,26 @@ def test_local_analyzer_force_closes_an_engine_that_cannot_quit():
     assert analyzer._engine is None
     analyzer.close()  # a second close is a no-op
     engine.quit.assert_called_once()
+
+
+def test_no_file_handle_leaks_when_download_fails(worker, monkeypatch):
+    job, storage, service, db = worker
+    storage.download.side_effect = RuntimeError("download failed")
+    opened = []
+    mkstemp = tasks.tempfile.mkstemp
+
+    def spy_mkstemp(*args, **kwargs):
+        fd, path = mkstemp(*args, **kwargs)
+        opened.append((fd, path))
+        return fd, path
+
+    monkeypatch.setattr(tasks.tempfile, "mkstemp", spy_mkstemp)
+
+    with pytest.raises(RuntimeError):
+        asyncio.run(tasks.process_job(job))
+
+    for fd, path in opened:
+        os.unlink(path)  # in case the test fails, keep the temp dir clean
+        with pytest.raises(OSError):
+            os.fstat(fd)  # the handle must be closed
+    assert db.review_jobs.update_one.await_args.args[1]["$set"]["status"] == "failed"

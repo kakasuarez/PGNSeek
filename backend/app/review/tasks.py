@@ -40,13 +40,14 @@ async def process_job(job: ReviewJob):
 
     try:
         object_key = job.source_config.temp_file
-        local_temp_fd, local_temp_path = tempfile.mkstemp(suffix=".pgn")
 
         # Download the PGN from Supabase Storage
         res = await asyncio.to_thread(
             supabase.storage.from_(settings.SUPABASE_BUCKET).download, object_key
         )
 
+        # Created only after a successful download, so a failed one leaks no file handle
+        local_temp_fd, local_temp_path = tempfile.mkstemp(suffix=".pgn")
         with os.fdopen(local_temp_fd, "wb") as f:
             f.write(res)
 
