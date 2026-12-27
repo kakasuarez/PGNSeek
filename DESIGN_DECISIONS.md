@@ -175,7 +175,13 @@ The ingestion pipeline groups back-to-back capture/recapture moves into an "exch
 3. **Mistake detection**: Evaluations are converted to centipawns (mates via the Lichess conversion, `(21 - min(10, |mate|)) * 100`) and then to winning chances with the Lichess formula `2 / (1 + exp(-0.00368208 * cp)) - 1`, clamped to ±1000 cp. The drop in winning chances is classified with the Lichess thresholds: ≥ 0.3 blunder, ≥ 0.2 mistake, ≥ 0.1 inaccuracy. Losses under 30 cp (`MIN_CP_LOSS`) are never flagged, as they are within engine noise at review depths. Only the reviewed player's moves are scored.
 4. **Report Generation**: The job's `report` holds a summary plus, per colour, mistake counts and the top 200 mistakes ranked by impact (`count × win_chance_loss`), so repeated mistakes rank above one-offs. Each mistake carries the line that reaches it. The full shape is documented in `app/review/report.py`.
 5. **Position storage**: The position tree is written to `review_positions`, one document per position (`app/review/store.py`), not onto the job. A tree grows by roughly 20 mostly unique positions per game (5,000 games ≈ 58,000 positions ≈ 20 MB), which would exceed MongoDB's 16 MB document limit on a single document, and would be too large for the browser to load at once. The frontend fetches positions as the user navigates: each position response includes the positions after its 8 most played moves, the client caches them (React Query), keeps one move ahead with a batch request, and loads a mistake's whole line in one batch request.
-6. **Cleanup**: Temp files and Supabase storage objects are removed upon job completion or failure.
+6. **Cleanup**: Temp files and Supabase storage objects are removed when an attempt completes or fails. If the worker dies, the upload is kept for the next attempt.
+7. **Recovery from lost workers** (`app/review/tasks.py`): a worker can die mid-review (crash, out of memory, redeploy), so jobs are retried automatically rather than left `running`:
+   - Tasks are acknowledged only when they finish (`task_acks_late`, `task_reject_on_worker_lost`), so the broker redelivers a lost worker's task: at once if only its child process died, otherwise after `REVIEW_REDELIVERY_SECONDS` (default 15 min, the Redis visibility timeout).
+   - Each attempt claims the job in MongoDB (incrementing `attempts`) and writes `heartbeat_at` every `REVIEW_HEARTBEAT_SECONDS` (30 s). A delivery may claim a job only while it is `queued`, or `running` with no heartbeat for `REVIEW_STALE_SECONDS` (3 min); otherwise it retries after that window. A redelivered task therefore never runs alongside a live attempt, which also makes the short visibility timeout safe for reviews that run for hours. Each attempt's writes are conditioned on its attempt number, so one that was taken over cannot overwrite its successor.
+   - After `REVIEW_MAX_ATTEMPTS` (3) attempts the job is marked failed, so a PGN that keeps crashing the worker is not retried forever. Reviews running longer than `REVIEW_JOB_TIMEOUT_SECONDS` (3 h) are stopped and marked failed.
+   - Retries are otherwise unbounded (e.g. while MongoDB is unreachable) but end when the job finishes or expires.
+   - The status endpoint returns `attempts`; the frontend tells the user a resumed review needs no resubmission.
 
 ---
 
@@ -284,6 +290,7 @@ pgnseek/
 
 | Date | Section | Change | Reason |
 |---|---|---|---|
+| 2026-12-27 | Opening Review | Retry reviews whose worker died: late acks, MongoDB heartbeat lease, attempt limit and job time limit | With early acks, a review whose worker died stayed `running` until it expired 7 days later. |
 | 2026-10-25 | Opening Review | Store position trees in `review_positions`; reviews expire after 7 days | Reports outgrew MongoDB's 16 MB document limit at ~2,000 games; per-position documents also support incremental syncs from Lichess / Chess.com later. |
 | 2026-07-28 | All | Complete update of DESIGN_DECISIONS.md | Sync document with current MongoDB Atlas, Celery/Redis, Supabase Storage, Stockfish Review Engine, and Vector Search implementation. |
 | 2026-07-20 | Data Layer | Migrated from Elasticsearch to MongoDB Atlas | Single datastore for text, vectors, and document storage with lower complexity. |

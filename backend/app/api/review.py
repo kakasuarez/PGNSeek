@@ -85,6 +85,9 @@ async def review_status(job_id: UUID, db: AsyncIOMotorDatabase = Depends(get_db)
     status_response = {"status": job.get("status")}
     if "error" in job:
         status_response["error"] = job["error"]
+    # Above 1 when the review was resumed after a worker stopped
+    if "attempts" in job:
+        status_response["attempts"] = job["attempts"]
 
     return {"job_id": job_id, **status_response}
 

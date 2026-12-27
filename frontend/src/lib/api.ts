@@ -190,7 +190,7 @@ export async function submitReview(file: File, player: string) {
 }
 
 export async function fetchReviewStatus(jobId: string) {
-  return fetchJson<{ job_id: string; status: string; error?: string }>(`/api/v1/review/${jobId}`);
+  return fetchJson<{ job_id: string; status: string; error?: string; attempts?: number }>(`/api/v1/review/${jobId}`);
 }
 
 export async function fetchReviewReports(jobId: string) {

@@ -210,6 +210,17 @@ def test_position_endpoint_errors(client, method, path, kwargs, status):
     assert res.status_code == status
 
 
+def test_status_reports_attempts_of_a_resumed_job(client):
+    http, db = client
+    job_id = "44444444-4444-4444-4444-444444444444"
+    asyncio.run(
+        db.review_jobs.insert_one({"_id": job_id, "status": "running", "attempts": 2})
+    )
+    res = http.get(f"/api/v1/review/{job_id}")
+    assert res.status_code == 200
+    assert res.json() == {"job_id": job_id, "status": "running", "attempts": 2}
+
+
 def test_submitted_job_gets_an_expiry(client, monkeypatch):
     http, db = client
     monkeypatch.setattr(review_api, "supabase", MagicMock())

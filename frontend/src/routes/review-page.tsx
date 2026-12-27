@@ -93,6 +93,8 @@ function Review({ jobId }: { jobId: string | null }) {
   const [player, setPlayer] = useState("");
   const [status, setStatus] = useState<string | null>(jobId ? "loading..." : null);
   const [error, setError] = useState<string | null>(null);
+  // Above 1 when the worker stopped and the review was resumed
+  const [attempts, setAttempts] = useState(1);
   const [report, setReport] = useState<ReviewReport | null>(null);
   const [color, setColor] = useState<Color>("white");
   // The mistake last opened from the list, drawn as a red arrow while its position is on the board
@@ -157,6 +159,7 @@ function Review({ jobId }: { jobId: string | null }) {
         const res = await fetchReviewStatus(id);
         if (cancelled) return;
         setStatus(res.status);
+        setAttempts(res.attempts ?? 1);
         if (res.status === "failed") {
           setError(res.error ?? "Review failed.");
           return;
@@ -339,6 +342,11 @@ function Review({ jobId }: { jobId: string | null }) {
       ) : status !== "completed" || !report || !repertoire ? (
         <Card className="rounded-xl border border-white/10 bg-[rgba(16,22,29,0.72)] p-6">
           <div className="text-sm text-white">Job Status: <span className="font-semibold text-[var(--accent)]">{status}</span></div>
+          {status === "running" && attempts > 1 && (
+            <div className="mt-2 text-sm text-[var(--muted)]">
+              The review was interrupted and restarted (attempt {attempts}). It picks up automatically; there is no need to resubmit.
+            </div>
+          )}
         </Card>
       ) : (
         <div className="flex flex-col gap-6 lg:flex-row">

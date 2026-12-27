@@ -59,6 +59,12 @@ class Settings(BaseSettings):
     OPENING_REVIEW_MAX_PLIES: int = 20
     REVIEW_TTL_SECONDS: int = 604_800
     LOCAL_TIMEOUT_SECONDS: float = 30.0
+    # Review worker reliability: see app/review/tasks.py
+    REVIEW_JOB_TIMEOUT_SECONDS: int = 10_800
+    REVIEW_HEARTBEAT_SECONDS: int = 30
+    REVIEW_STALE_SECONDS: int = 180
+    REVIEW_MAX_ATTEMPTS: int = 3
+    REVIEW_REDELIVERY_SECONDS: int = 900
     CLOUD_TIMEOUT_SECONDS: float = 10.0
 
     # Logging
@@ -87,6 +93,27 @@ class Settings(BaseSettings):
     def validate_env(cls, v: str) -> str:
         if v not in {"development", "production"}:
             raise ValueError("ENV must be 'development' or 'production'")
+        return v
+
+    @field_validator("REVIEW_STALE_SECONDS")
+    @classmethod
+    def validate_review_stale_seconds(cls, v: int, info) -> int:
+        heartbeat = info.data.get("REVIEW_HEARTBEAT_SECONDS", 30)
+        # Several heartbeats must be missed before a live job looks dead
+        if v < 3 * heartbeat:
+            raise ValueError(
+                "REVIEW_STALE_SECONDS must be at least 3 x REVIEW_HEARTBEAT_SECONDS"
+            )
+        return v
+
+    @field_validator("REVIEW_REDELIVERY_SECONDS")
+    @classmethod
+    def validate_review_redelivery_seconds(cls, v: int, info) -> int:
+        # Tasks waiting out the stale window must not be redelivered meanwhile
+        if v <= info.data.get("REVIEW_STALE_SECONDS", 180):
+            raise ValueError(
+                "REVIEW_REDELIVERY_SECONDS must be greater than REVIEW_STALE_SECONDS"
+            )
         return v
 
     @field_validator("OPENING_REVIEW_ENGINE_DEPTH")
